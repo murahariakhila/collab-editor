@@ -2,6 +2,24 @@
 
 A mini Google Docs: open the same link, type together, and see each other's changes and cursors live.
 
+## Contents
+
+- [Overview](#overview)
+- [Features](#features)
+- [Tech stack](#tech-stack)
+- [How it works](#how-it-works)
+- [Socket events](#socket-events)
+- [Design decisions](#design-decisions)
+- [Project structure](#project-structure)
+- [Run it locally](#run-it-locally)
+- [Testing](#testing)
+- [Troubleshooting](#troubleshooting)
+- [Limitations](#limitations)
+
+## Overview
+
+When several people edit one document, sending the whole text on every keystroke lets one person's copy overwrite another's. This project solves that by sharing only the **changes** and merging them with Yjs, a CRDT (Conflict-free Replicated Data Type) library.
+
 ## Features
 
 - **Live sync** between everyone in the same document
@@ -34,6 +52,37 @@ flowchart LR
 3. Each edit becomes a small **Yjs update**, which the server merges and passes to the others in the room.
 4. The document is saved 1 second after typing pauses.
 5. Names and cursor positions are shared as **awareness** data and are not saved.
+
+## Socket events
+
+| Event | Direction | Data | Purpose |
+|---|---|---|---|
+| `join` | Client to server | document name, client ID | Enter a document's room |
+| `sync` | Server to client | full Yjs state | Load the document on joining |
+| `update` | Both | Yjs update | Share and merge edits |
+| `awareness` | Both | name, colour, cursor | Show who is where |
+| `user-joined` | Server to others | none | Ask others to resend their presence |
+| `user-left` | Server to others | client ID | Remove a user's name and cursor |
+
+## Data model
+
+Each document is one record in MongoDB:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `_id` | String | Document name from the link |
+| `data` | Buffer | The Yjs document in binary form |
+
+## Design decisions
+
+| Choice | Reason |
+|---|---|
+| **Yjs** instead of sending plain text | Simultaneous edits are merged instead of overwritten |
+| **Socket.IO** instead of repeated HTTP requests | The server can push changes at once, and clients reconnect automatically |
+| **Rooms** | Edits reach only people in the same document |
+| **CodeMirror** instead of a textarea | It can draw other users' cursors and works with Yjs |
+| **Delayed saving** | Waiting for a 1 second pause avoids a database write on every keystroke |
+| **Awareness kept separate** | Cursor positions are temporary and do not need storing |
 
 ## Project structure
 
@@ -102,6 +151,29 @@ Open `http://localhost:5173/?doc=test` in two windows and enter a different name
 | `PORT` | Server | `8000` |
 | `CLIENT_URL` | Server | `http://localhost:5173` |
 | `VITE_SERVER_URL` | Client | `http://localhost:8000` |
+
+## Testing
+
+Manual checks to run after making changes:
+
+| Test | Expected result |
+|---|---|
+| Open the same document in two windows and type | Text appears in both |
+| Open a different document in a third window | It stays unaffected |
+| Stop the server, edit both windows, restart it without refreshing | Both sets of edits are kept |
+| Close all windows, restart the server, reopen | The text is still there |
+| Enter two different names | Both names and the other cursor appear |
+| Close one window | That name disappears |
+
+## Troubleshooting
+
+| Problem | What to try |
+|---|---|
+| `Cannot GET /` on port 8000 | Expected. Open the client on port 5173 |
+| `ERR_CONNECTION_REFUSED` | Check that the server or client is still running |
+| `MongoDB connection failed` | Check `server/.env`, and add your current IP in Atlas Network Access |
+| `Missing script` | Make sure you are in the right folder (`client` or `server`) |
+| Editor loads but does not sync | Check that the server is running on port 8000 |
 
 ## Limitations
 
